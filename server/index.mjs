@@ -147,6 +147,17 @@ app.post("/api/bet", (req, res) => {
     amount: req.body.amount,
   });
 });
+app.post("/api/player/photo", (req, res) => {
+  const game = state.games.find((game) => game.id === req.body.gameId);
+  const player = game?.players.find((player) => player.id === req.body.playerId);
+  if (!player || !player.token || player.token !== req.header("x-player-token"))
+    return res.status(403).json({ error: "This phone is not linked to that player." });
+  try {
+    action(res, { type: "updatePhoto", gameId: game.id, playerId: player.id, photo: photo(req.body.photo) });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
 app.post("/api/host/action", host, (req, res) => {
   const allowed = [
     "addGame",
@@ -154,6 +165,7 @@ app.post("/api/host/action", host, (req, res) => {
     "lock",
     "reopen",
     "settle",
+    "nextRound",
     "reset",
   ];
   if (!allowed.includes(req.body.type))

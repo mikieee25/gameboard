@@ -107,6 +107,13 @@ export function applyAction(previous, action) {
       message = `${player.name} connected their phone`;
       break;
     }
+    case "updatePhoto": {
+      const player = game.players.find((player) => player.id === action.playerId);
+      if (!player) throw new Error("Player not found.");
+      player.photo = action.photo;
+      message = `${player.name} updated their photo`;
+      break;
+    }
     case "bet": {
       if (game.phase !== "betting") throw new Error("Betting is closed.");
       const player = game.players.find(
@@ -163,13 +170,19 @@ export function applyAction(previous, action) {
       game.players.forEach((player) => {
         player.bet = 0;
       });
-      game.phase = "betting";
-      game.round++;
+      game.phase = "finished";
       message = `${winners.join(" & ")} won ${pot} chips!`;
       break;
     }
+    case "nextRound":
+      if (game.phase !== "finished")
+        throw new Error("Finish the completed round before playing again.");
+      game.round++;
+      game.phase = "betting";
+      message = `Round ${game.round} is open for betting`;
+      break;
     case "reset":
-      if (game.phase !== "betting")
+      if (game.phase === "locked")
         throw new Error("Finish the round before resetting chips.");
       game.players.forEach((player) => {
         player.chips = game.startingChips;
@@ -178,6 +191,7 @@ export function applyAction(previous, action) {
         player.wins = 0;
       });
       game.round = 1;
+      game.phase = "betting";
       game.history = [];
       message = `${game.title} scoreboard reset`;
       break;

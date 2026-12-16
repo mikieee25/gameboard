@@ -22,7 +22,7 @@ export type Game = {
   color: string;
   startingChips: number;
   round: number;
-  phase: "betting" | "locked";
+  phase: "betting" | "locked" | "finished";
   players: Player[];
   history: History[];
 };

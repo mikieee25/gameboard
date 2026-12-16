@@ -57,6 +57,13 @@ test("LAN API protects host and player actions and broadcasts changes", async ()
     const joined = await post("join", { gameId, name: "Alex" });
     assert.equal(joined.status, 200);
     assert.equal((await broadcast).state.games[0].players[0].name, "Alex");
+    const picture = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl9XyYAAAAASUVORK5CYII=";
+    assert.equal((await post("player/photo", { gameId, playerId: joined.data.playerId, photo: picture })).status, 403);
+    const photoBroadcast = new Promise((resolve) => socket.once("message", (data) => resolve(JSON.parse(data))));
+    const updatedPhoto = await post("player/photo", { gameId, playerId: joined.data.playerId, photo: picture }, { "x-player-token": joined.data.token });
+    assert.equal(updatedPhoto.status, 200);
+    assert.equal(updatedPhoto.data.state.games[0].players[0].photo, picture);
+    assert.equal((await photoBroadcast).state.games[0].players[0].photo, picture);
     assert.equal(
       (await post("bet", { gameId, playerId: joined.data.playerId, amount: 3 }))
         .status,
@@ -118,6 +125,20 @@ test("LAN API protects host and player actions and broadcasts changes", async ()
     assert.equal(result.status, 200);
     assert.equal(result.data.state.games[0].players[0].chips, 10);
     assert.equal(result.data.state.games[0].players[0].points, 3);
+    assert.equal(result.data.state.games[0].phase, "finished");
+    assert.equal(result.data.state.games[0].history.length, 1);
+    assert.equal(
+      (await post("host/action", { type: "nextRound", gameId })).status,
+      403
+    );
+    const nextRound = await post(
+      "host/action",
+      { type: "nextRound", gameId },
+      { "x-host-pin": "123456" }
+    );
+    assert.equal(nextRound.status, 200);
+    assert.equal(nextRound.data.state.games[0].round, 2);
+    assert.equal(nextRound.data.state.games[0].history.length, 1);
     socket.close();
   } finally {
     server.kill();

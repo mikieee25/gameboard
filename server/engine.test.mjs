@@ -52,7 +52,7 @@ test("placing and changing a bet moves chips into the pot without creating chips
   );
 });
 
-test("locking and payout split a pot exactly and start a new round", () => {
+test("saving a result splits the pot and keeps the completed round visible", () => {
   let state = setup();
   const [alex, maya] = state.games[0].players;
   state = applyAction(state, {
@@ -91,12 +91,30 @@ test("locking and payout split a pot exactly and start a new round", () => {
     state.games[0].players.map((p) => p.points),
     [3, 2]
   );
-  assert.equal(state.games[0].round, 2);
+  assert.equal(state.games[0].round, 1);
+  assert.equal(state.games[0].phase, "finished");
   assert.equal(state.games[0].history[0].pot, 5);
+  assert.deepEqual(state.games[0].history[0].winners, ["Alex", "Maya"]);
   assert.equal(
     state.games[0].players.reduce((sum, p) => sum + p.chips + p.bet, 0),
     20
   );
+});
+
+test("play again advances the round without erasing saved results", () => {
+  let state = setup();
+  const [alex] = state.games[0].players;
+  state = applyAction(state, { type: "bet", gameId: state.activeGameId, playerId: alex.id, amount: 4 });
+  state = applyAction(state, { type: "lock", gameId: state.activeGameId });
+  state = applyAction(state, { type: "settle", gameId: state.activeGameId, winnerIds: [alex.id] });
+  assert.throws(() => applyAction(state, { type: "settle", gameId: state.activeGameId, winnerIds: [alex.id] }), /lock/i);
+  state = applyAction(state, { type: "nextRound", gameId: state.activeGameId });
+  assert.equal(state.games[0].round, 2);
+  assert.equal(state.games[0].phase, "betting");
+  assert.equal(state.games[0].history.length, 1);
+  assert.equal(state.games[0].history[0].pot, 4);
+  assert.equal(state.games[0].players[0].chips, 10);
+  assert.throws(() => applyAction(state, { type: "nextRound", gameId: state.activeGameId }), /completed/i);
 });
 
 test("games retain separate players and rounds", () => {
@@ -117,4 +135,21 @@ test("public state never reveals player tokens or claim codes", () => {
   const player = publicState(state).games[0].players[0];
   assert.equal(player.token, undefined);
   assert.equal(player.code, undefined);
+});
+
+test("a player can replace their photo without changing their score", () => {
+  const state = setup();
+  const player = state.games[0].players[0];
+  const next = applyAction(state, {
+    type: "updatePhoto",
+    gameId: state.activeGameId,
+    playerId: player.id,
+    photo: "data:image/jpeg;base64,YQ==",
+  });
+  assert.equal(next.games[0].players[0].photo, "data:image/jpeg;base64,YQ==");
+  assert.equal(next.games[0].players[0].chips, player.chips);
+  assert.equal(state.games[0].players[0].photo, null);
+  assert.throws(() => applyAction(state, {
+    type: "updatePhoto", gameId: state.activeGameId, playerId: "missing", photo: "x",
+  }), /Player not found/);
 });

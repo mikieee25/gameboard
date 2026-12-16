@@ -22,9 +22,11 @@ For development, run `npm run dev` and open port `5173`. The API runs on port `3
 
 - New players start with 10 chips by default; a new game's starting amount can be changed.
 - Placing a bet moves chips from the player's stack into the round pot. Players can change or **Undo bet** to recover their chips until the host locks betting.
-- The host locks bets, then awards the pot to one or more winners. Shared pots split as evenly as possible; any remaining chips go to the first selected winners.
+- The host locks bets, selects one or more winners, then uses **Save result & award chips**. Shared pots split as evenly as possible; any remaining chips go to the first selected winners.
+- Saved results stay in round history. After saving, **Play again** opens the next round; **No, stay here** leaves the completed result on the board until the host is ready.
 - **Points** track chips won across rounds. **Chips** are the spendable balance. Reset clears both and the round history for the current game.
 - A player can join each game separately. Games keep their scoreboards independent.
+- Players can take or choose a photo on their phone. It fills their TV player card and syncs to connected screens over the LAN. A linked player can replace their photo later from **My phone**.
 
 ## Data and hosting
 

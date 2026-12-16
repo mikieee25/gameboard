@@ -36,7 +36,7 @@ import { getState, request } from "./api";
 import type { BoardState, Player, PlayerSession } from "./types";
 
 type ModalName =
-  "game" | "player" | "winner" | "share" | "history" | "host" | null;
+  "game" | "player" | "winner" | "result" | "share" | "history" | "host" | null;
 type Sessions = Record<string, PlayerSession>;
 const avatars = ["😎", "🦊", "🐺", "👾", "🔥", "🦄", "🐸", "🐱"];
 const icons = ["🎲", "💥", "🐺", "🕵️", "🃏", "👑", "🎯", "🚀"];
@@ -182,6 +182,7 @@ export default function App() {
   const session = game && sessions[game.id];
   const me = game?.players.find((player) => player.id === session?.playerId);
   const pot = game?.players.reduce((sum, player) => sum + player.bet, 0) || 0;
+  const finishedResult = game?.phase === "finished" ? game.history[0] : null;
   const livePlayers = game?.players.length || 0;
   const shareUrl = useMemo(() => {
     const base = networkUrls[0] || location.origin;
@@ -271,7 +272,7 @@ export default function App() {
   async function doHost(payload: object, success?: string) {
     if (!hostPin) {
       setModal("host");
-      return;
+      return false;
     }
     setBusy(true);
     setError("");
@@ -283,10 +284,12 @@ export default function App() {
       );
       setBoard(result.state);
       if (success) setToast(success);
+      return true;
     } catch (error) {
       showError(error);
       if (error instanceof Error && error.message.includes("PIN"))
         setModal("host");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -427,11 +430,9 @@ export default function App() {
       setBusy(false);
     }
   }
-  async function savePhoto(file?: File) {
-    if (!file) return;
+  async function encodePhoto(file: File) {
     if (!file.type.startsWith("image/")) {
-      setError("Choose an image file.");
-      return;
+      throw new Error("Choose an image file.");
     }
     const url = URL.createObjectURL(file);
     const image = new Image();
@@ -448,11 +449,36 @@ export default function App() {
       const encoded = canvas.toDataURL("image/jpeg", 0.78);
       if (encoded.length > 700000)
         throw new Error("Photo is too large. Try a smaller image.");
-      setPhoto(encoded);
+      return encoded;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  async function savePhoto(file?: File) {
+    if (!file) return;
+    try {
+      setPhoto(await encodePhoto(file));
+    } catch (error) {
+      showError(error);
+    }
+  }
+  async function updateMyPhoto(file?: File) {
+    if (!file || !game || !session) return;
+    setBusy(true);
+    setError("");
+    try {
+      const encoded = await encodePhoto(file);
+      const result = await request<{ state: BoardState }>(
+        "player/photo",
+        { gameId: game.id, playerId: session.playerId, photo: encoded },
+        { playerToken: session.token }
+      );
+      setBoard(result.state);
+      setToast("Photo updated on the board");
     } catch (error) {
       showError(error);
     } finally {
-      URL.revokeObjectURL(url);
+      setBusy(false);
     }
   }
 
@@ -663,22 +689,26 @@ export default function App() {
                       <span className="hero-divider">·</span>{" "}
                       {game.phase === "betting"
                         ? "Place your bets"
-                        : "Bets are locked"}
+                        : game.phase === "locked"
+                          ? "Bets are locked"
+                          : "Result saved"}
                     </p>
                   </div>
                 </div>
                 <div className="hero-pot">
                   <span className="pot-label">
-                    <Coins size={17} /> TOTAL POT
+                    <Coins size={17} /> {finishedResult ? "CHIPS AWARDED" : "TOTAL POT"}
                   </span>
                   <div className="pot-number">
-                    {pot}
+                    {finishedResult?.pot ?? pot}
                     <span>chips</span>
                   </div>
                   <div className="pot-caption">
                     {game.phase === "betting"
                       ? "The stakes are rising"
-                      : "Ready for a winner"}
+                      : game.phase === "locked"
+                        ? "Ready for a winner"
+                        : `${finishedResult?.winners.join(" & ")} won this round`}
                   </div>
                 </div>
                 <div className="hero-decoration">
@@ -722,7 +752,9 @@ export default function App() {
                     <strong className="phase-text">
                       {game.phase === "betting"
                         ? "Betting open"
-                        : "Bets locked"}
+                        : game.phase === "locked"
+                          ? "Bets locked"
+                          : "Round complete"}
                     </strong>
                   </div>
                 </div>
@@ -752,7 +784,8 @@ export default function App() {
                       {[...game.players]
                         .sort((a, b) => b.chips - a.chips)
                         .map((player, index) => (
-                          <article className="player-card" key={player.id}>
+                          <article className={`player-card${player.photo ? " has-photo" : ""}`} key={player.id}>
+                            {player.photo && <img className="player-card-photo" src={player.photo} alt="" />}
                             <div className="player-card-top">
                               <span className="rank">
                                 #{String(index + 1).padStart(2, "0")}
@@ -766,7 +799,7 @@ export default function App() {
                                   : "Waiting"}
                               </span>
                             </div>
-                            <Avatar player={player} size="large" />
+                            {!player.photo && <Avatar player={player} size="large" />}
                             <h3>{player.name}</h3>
                             <p>
                               {player.points
@@ -839,9 +872,9 @@ export default function App() {
                       <div className="progress-line">
                         <span className="done" />
                         <span
-                          className={game.phase === "locked" ? "done" : ""}
+                          className={game.phase !== "betting" ? "done" : ""}
                         />
-                        <span />
+                        <span className={game.phase === "finished" ? "done" : ""} />
                       </div>
                       <div>
                         <span>Betting</span>
@@ -862,7 +895,7 @@ export default function App() {
                       >
                         <LockKeyhole size={17} /> Lock bets
                       </Button>
-                    ) : (
+                    ) : game.phase === "locked" ? (
                       <>
                         <Button
                           className="primary-btn rail-action"
@@ -884,6 +917,20 @@ export default function App() {
                         >
                           Reopen betting
                         </button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="saved-result">
+                          <Trophy size={17} /> {finishedResult?.winners.join(" & ")} won {finishedResult?.pot} chips. Result saved to history.
+                        </p>
+                        <Button
+                          className="primary-btn rail-action"
+                          isDisabled={busy}
+                          onPress={() => doHost({ type: "nextRound", gameId: game.id }, "Next round is open")}
+                        >
+                          <RotateCcw size={17} /> Play again
+                        </Button>
+                        <button className="text-action" onClick={() => setModal("history")}>View saved result</button>
                       </>
                     )}
                     <span className="control-note">
@@ -1007,8 +1054,14 @@ export default function App() {
                             Round {game.round} ·{" "}
                             {game.phase === "betting"
                               ? "Betting is open"
-                              : "Bets are locked"}
+                              : game.phase === "locked"
+                                ? "Bets are locked"
+                                : "Round complete"}
                           </p>
+                          <div className="phone-photo-actions">
+                            <label><Camera size={14} /> Take photo<input type="file" accept="image/*" capture="environment" onChange={async (event) => { await updateMyPhoto(event.target.files?.[0]); event.target.value = ""; }} /></label>
+                            <label>Choose photo<input type="file" accept="image/*" onChange={async (event) => { await updateMyPhoto(event.target.files?.[0]); event.target.value = ""; }} /></label>
+                          </div>
                         </div>
                       </div>
                       <div className="phone-balances">
@@ -1038,22 +1091,28 @@ export default function App() {
                         <div className="phone-section-title">
                           <div>
                             <span className="eyebrow">MAKE YOUR MOVE</span>
-                            <h3>Place your bet</h3>
+                            <h3>{finishedResult ? "Round result" : "Place your bet"}</h3>
                           </div>
                           <span
                             className={
-                              game.phase === "betting"
-                                ? "bet-open"
-                                : "bet-closed"
+                              game.phase === "betting" ? "bet-open" : "bet-closed"
                             }
                           >
-                            {game.phase === "betting" ? "OPEN" : "LOCKED"}
+                            {game.phase === "betting" ? "OPEN" : game.phase === "locked" ? "LOCKED" : "SAVED"}
                           </span>
                         </div>
-                        <p>
-                          Choose how many chips to put into this round's pot.
-                          You can change it until the host locks bets.
-                        </p>
+                        <p>{finishedResult
+                          ? "The result is saved. Your chips and points have been updated live."
+                          : "Choose how many chips to put into this round's pot. You can change it until the host locks bets."}</p>
+                        {finishedResult ? (
+                          <div className="phone-result">
+                            <Trophy size={22} />
+                            <strong>{finishedResult.winners.join(" & ")}</strong>
+                            <span>won {finishedResult.pot} chips in round {finishedResult.round}</span>
+                            <small>Waiting for the host to start another round.</small>
+                          </div>
+                        ) : (
+                          <>
                         <div className="bet-stepper">
                           <button
                             onClick={() =>
@@ -1149,6 +1208,8 @@ export default function App() {
                           >
                             <RotateCcw size={16} /> Undo bet · return {me.bet} chips
                           </Button>
+                        )}
+                          </>
                         )}
                       </div>
                     </>
@@ -1476,15 +1537,38 @@ export default function App() {
             className="primary-btn form-submit"
             isDisabled={!winnerIds.length || busy}
             onPress={async () => {
-              await doHost(
+              const saved = await doHost(
                 { type: "settle", gameId: game.id, winnerIds },
-                "Round settled!"
+                "Result saved to history"
               );
-              setModal(null);
+              if (saved) setModal("result");
             }}
           >
-            Award {pot} chips <Trophy size={17} />
+            Save result & award {pot} chips <Trophy size={17} />
           </Button>
+        </Overlay>
+      )}
+      {modal === "result" && finishedResult && (
+        <Overlay title="Result saved!" onClose={() => setModal(null)}>
+          <div className="result-prompt">
+            <span className="result-icon"><Trophy size={32} /></span>
+            <span className="eyebrow">ROUND {finishedResult.round} COMPLETE</span>
+            <h3>{finishedResult.winners.join(" & ")} won!</h3>
+            <p>{finishedResult.pot} chips awarded. This result is saved in round history.</p>
+          </div>
+          <h3 className="play-again-question">Play again?</h3>
+          <div className="result-actions">
+            <Button className="outline-btn" onPress={() => setModal(null)}>No, stay here</Button>
+            <Button
+              className="primary-btn"
+              isDisabled={busy}
+              onPress={async () => {
+                if (await doHost({ type: "nextRound", gameId: game.id }, "Next round is open")) setModal(null);
+              }}
+            >
+              Yes, next round <ArrowRight size={17} />
+            </Button>
+          </div>
         </Overlay>
       )}
       {modal === "share" && (
