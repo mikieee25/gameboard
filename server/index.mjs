@@ -167,6 +167,7 @@ app.post("/api/host/action", host, (req, res) => {
     "settle",
     "nextRound",
     "reset",
+    "removePlayer",
   ];
   if (!allowed.includes(req.body.type))
     return res.status(400).json({ error: "Unknown host action." });

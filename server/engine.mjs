@@ -60,7 +60,7 @@ export function applyAction(previous, action) {
         Number(action.startingChips ?? 10),
         1,
         500,
-        "Starting chips"
+        "Starting PELP Credits"
       );
       state.games.push(next);
       state.activeGameId = next.id;
@@ -82,7 +82,7 @@ export function applyAction(previous, action) {
         )
       )
         throw new Error("That name is already on this board.");
-      if (game.players.length >= 32) throw new Error("This board is full.");
+      if (game.players.length >= 100) throw new Error("This board is full.");
       game.players.push({
         id: randomUUID(),
         name,
@@ -114,6 +114,15 @@ export function applyAction(previous, action) {
       message = `${player.name} updated their photo`;
       break;
     }
+    case "removePlayer": {
+      if (game.phase === "locked")
+        throw new Error("Bets are locked. Reopen betting or finish the round first.");
+      const index = game.players.findIndex((player) => player.id === action.playerId);
+      if (index < 0) throw new Error("Player not found.");
+      const [player] = game.players.splice(index, 1);
+      message = `${player.name} was removed from ${game.title}`;
+      break;
+    }
     case "bet": {
       if (game.phase !== "betting") throw new Error("Betting is closed.");
       const player = game.players.find(
@@ -122,10 +131,10 @@ export function applyAction(previous, action) {
       if (!player) throw new Error("Player not found.");
       const amount = integer(action.amount, 0, 100000, "Bet");
       if (amount > player.chips + player.bet)
-        throw new Error("Not enough chips.");
+        throw new Error("Not enough PELP Credits.");
       player.chips += player.bet - amount;
       player.bet = amount;
-      message = `${player.name} put ${amount} chips in the pot`;
+      message = `${player.name} put ${amount} PELP Credits in the pot`;
       break;
     }
     case "lock":
@@ -171,7 +180,7 @@ export function applyAction(previous, action) {
         player.bet = 0;
       });
       game.phase = "finished";
-      message = `${winners.join(" & ")} won ${pot} chips!`;
+      message = `${winners.join(" & ")} won ${pot} PELP Credits!`;
       break;
     }
     case "nextRound":
@@ -183,7 +192,7 @@ export function applyAction(previous, action) {
       break;
     case "reset":
       if (game.phase === "locked")
-        throw new Error("Finish the round before resetting chips.");
+        throw new Error("Finish the round before resetting PELP Credits.");
       game.players.forEach((player) => {
         player.chips = game.startingChips;
         player.bet = 0;

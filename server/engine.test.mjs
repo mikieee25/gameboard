@@ -48,7 +48,7 @@ test("placing and changing a bet moves chips into the pot without creating chips
         playerId: alex.id,
         amount: 11,
       }),
-    /chips/i
+    /PELP Credits/i
   );
 });
 
@@ -130,6 +130,18 @@ test("games retain separate players and rounds", () => {
   assert.equal(state.games[1].round, 1);
 });
 
+test("a game can host 50 players", () => {
+  let state = createState();
+  for (let index = 1; index <= 50; index++) {
+    state = applyAction(state, {
+      type: "addPlayer",
+      gameId: state.activeGameId,
+      name: `Player ${index}`,
+    });
+  }
+  assert.equal(state.games[0].players.length, 50);
+});
+
 test("public state never reveals player tokens or claim codes", () => {
   const state = setup();
   const player = publicState(state).games[0].players[0];
@@ -152,4 +164,18 @@ test("a player can replace their photo without changing their score", () => {
   assert.throws(() => applyAction(state, {
     type: "updatePhoto", gameId: state.activeGameId, playerId: "missing", photo: "x",
   }), /Player not found/);
+});
+
+test("removing a player keeps past results and rejects removal while bets are locked", () => {
+  let state = setup();
+  const [alex, maya] = state.games[0].players;
+  state = applyAction(state, { type: "bet", gameId: state.activeGameId, playerId: alex.id, amount: 3 });
+  state = applyAction(state, { type: "lock", gameId: state.activeGameId });
+  assert.throws(() => applyAction(state, { type: "removePlayer", gameId: state.activeGameId, playerId: alex.id }), /locked/i);
+  state = applyAction(state, { type: "settle", gameId: state.activeGameId, winnerIds: [alex.id] });
+  state = applyAction(state, { type: "removePlayer", gameId: state.activeGameId, playerId: alex.id });
+  assert.deepEqual(state.games[0].players.map((player) => player.id), [maya.id]);
+  assert.deepEqual(state.games[0].history[0].winners, ["Alex"]);
+  assert.equal(state.games[0].phase, "finished");
+  assert.throws(() => applyAction(state, { type: "removePlayer", gameId: state.activeGameId, playerId: alex.id }), /Player not found/i);
 });

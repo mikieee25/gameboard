@@ -139,6 +139,22 @@ test("LAN API protects host and player actions and broadcasts changes", async ()
     assert.equal(nextRound.status, 200);
     assert.equal(nextRound.data.state.games[0].round, 2);
     assert.equal(nextRound.data.state.games[0].history.length, 1);
+    assert.equal(
+      (await post("host/action", { type: "removePlayer", gameId, playerId: joined.data.playerId })).status,
+      403
+    );
+    const removed = await post(
+      "host/action",
+      { type: "removePlayer", gameId, playerId: joined.data.playerId },
+      { "x-host-pin": "123456" }
+    );
+    assert.equal(removed.status, 200);
+    assert.equal(removed.data.state.games[0].players.length, 0);
+    assert.equal(removed.data.state.games[0].history.length, 1);
+    assert.equal(
+      (await post("bet", { gameId, playerId: joined.data.playerId, amount: 1 }, { "x-player-token": joined.data.token })).status,
+      403
+    );
     socket.close();
   } finally {
     server.kill();

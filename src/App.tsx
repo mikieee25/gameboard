@@ -26,6 +26,7 @@ import {
   Sparkles,
   Sun,
   Trophy,
+  Trash2,
   Tv,
   Users,
   Wallet,
@@ -33,14 +34,16 @@ import {
   X,
 } from "lucide-react";
 import { getState, request } from "./api";
+import TvView from "./TvView";
 import type { BoardState, Player, PlayerSession } from "./types";
 
 type ModalName =
-  "game" | "player" | "winner" | "result" | "share" | "history" | "host" | null;
+  "game" | "player" | "removePlayer" | "winner" | "result" | "share" | "history" | "host" | null;
 type Sessions = Record<string, PlayerSession>;
 const avatars = ["😎", "🦊", "🐺", "👾", "🔥", "🦄", "🐸", "🐱"];
 const icons = ["🎲", "💥", "🐺", "🕵️", "🃏", "👑", "🎯", "🚀"];
 const colors = ["orange", "violet", "blue", "green"];
+const phoneDevice = /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent);
 
 function readLocal<T>(key: string, fallback: T): T {
   try {
@@ -148,10 +151,16 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [view, setView] = useState<"board" | "phone">(() =>
     new URLSearchParams(location.search).get("view") === "phone" ||
-    window.innerWidth < 700
+    phoneDevice || window.innerWidth < 700
       ? "phone"
       : "board"
   );
+  useEffect(() => {
+    const phoneWidth = window.matchMedia("(max-width: 699px)");
+    const keepPhoneView = () => { if (phoneDevice || phoneWidth.matches) setView("phone"); };
+    phoneWidth.addEventListener("change", keepPhoneView);
+    return () => phoneWidth.removeEventListener("change", keepPhoneView);
+  }, []);
   const [theme, setTheme] = useState<"dark" | "light">(() =>
     readLocal("gb-theme", "dark")
   );
@@ -169,6 +178,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [betAmount, setBetAmount] = useState(1);
   const [winnerIds, setWinnerIds] = useState<string[]>([]);
+  const [removePlayerId, setRemovePlayerId] = useState<string | null>(null);
   const [networkUrls, setNetworkUrls] = useState<string[]>([]);
   const [photo, setPhoto] = useState<string | null>(null);
   const [avatar, setAvatar] = useState("😎");
@@ -183,6 +193,7 @@ export default function App() {
   const me = game?.players.find((player) => player.id === session?.playerId);
   const pot = game?.players.reduce((sum, player) => sum + player.bet, 0) || 0;
   const finishedResult = game?.phase === "finished" ? game.history[0] : null;
+  const playerToRemove = game?.players.find((player) => player.id === removePlayerId);
   const livePlayers = game?.players.length || 0;
   const shareUrl = useMemo(() => {
     const base = networkUrls[0] || location.origin;
@@ -422,7 +433,7 @@ export default function App() {
       );
       setBoard(result.state);
       setToast(
-        amount ? `${amount} chips in the pot` : `${me?.bet || 0} chips returned to your stack`
+        amount ? `${amount} PELP Credits in the pot` : `${me?.bet || 0} PELP Credits returned to your balance`
       );
     } catch (error) {
       showError(error);
@@ -491,8 +502,11 @@ export default function App() {
       </div>
     );
 
+  if (location.pathname === "/tv")
+    return <TvView game={game} connected={connected} shareUrl={shareUrl} />;
+
   return (
-    <div className="app-shell" ref={boardRef}>
+    <div className={`app-shell${phoneDevice ? " phone-device" : ""}`} ref={boardRef}>
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark">
@@ -621,11 +635,14 @@ export default function App() {
                     Let the games <em>begin.</em>
                   </h1>
                   <p>
-                    Your party, all on one board. Every chip, every cheer, in
+                    Your party, all on one board. Every bet, every cheer, in
                     real time.
                   </p>
                 </div>
                 <div className="title-actions">
+                  <a className="outline-btn tv-open-link" href="/tv" target="_blank" rel="noopener noreferrer">
+                    <Tv size={17} /> Open TV view
+                  </a>
                   <Button
                     className="outline-btn"
                     onPress={() => setModal("share")}
@@ -697,11 +714,11 @@ export default function App() {
                 </div>
                 <div className="hero-pot">
                   <span className="pot-label">
-                    <Coins size={17} /> {finishedResult ? "CHIPS AWARDED" : "TOTAL POT"}
+                    <Coins size={17} /> {finishedResult ? "PELP CREDITS AWARDED" : "TOTAL POT"}
                   </span>
                   <div className="pot-number">
                     {finishedResult?.pot ?? pot}
-                    <span>chips</span>
+                    <span>PELP Credits</span>
                   </div>
                   <div className="pot-caption">
                     {game.phase === "betting"
@@ -790,14 +807,13 @@ export default function App() {
                               <span className="rank">
                                 #{String(index + 1).padStart(2, "0")}
                               </span>
-                              <span
-                                className={`player-status ${player.bet ? "has-bet" : ""}`}
-                              >
-                                <span />
-                                {player.bet
-                                  ? `${player.bet} in pot`
-                                  : "Waiting"}
-                              </span>
+                              <div className="player-card-actions">
+                                <span className={`player-status ${player.bet ? "has-bet" : ""}`}>
+                                  <span />
+                                  {player.bet ? `${player.bet} in pot` : "Waiting"}
+                                </span>
+                                {hostPin && <button className="remove-player-button" aria-label={`Remove ${player.name}`} title={`Remove ${player.name}`} onClick={() => { setRemovePlayerId(player.id); setModal("removePlayer"); }}><Trash2 size={15} /></button>}
+                              </div>
                             </div>
                             {!player.photo && <Avatar player={player} size="large" />}
                             <h3>{player.name}</h3>
@@ -808,7 +824,7 @@ export default function App() {
                             </p>
                             <div className="player-card-bottom">
                               <div>
-                                <small>CHIP STACK</small>
+                                <small>PELP CREDITS</small>
                                 <strong>
                                   <Coins size={17} /> {player.chips}
                                 </strong>
@@ -921,7 +937,7 @@ export default function App() {
                     ) : (
                       <>
                         <p className="saved-result">
-                          <Trophy size={17} /> {finishedResult?.winners.join(" & ")} won {finishedResult?.pot} chips. Result saved to history.
+                          <Trophy size={17} /> {finishedResult?.winners.join(" & ")} won {finishedResult?.pot} PELP Credits. Result saved to history.
                         </p>
                         <Button
                           className="primary-btn rail-action"
@@ -1000,12 +1016,12 @@ export default function App() {
                   <span className="eyebrow">HOST TOOLKIT</span>
                   <h2>Keep it rolling.</h2>
                   <p>
-                    Ready for a fresh start? Reset chips and scores for this
+                    Ready for a fresh start? Reset PELP Credits and scores for this
                     game.
                   </p>
                   <button
                     onClick={() => {
-                      if (confirm(`Reset chips and history for ${game.title}?`))
+                      if (confirm(`Reset PELP Credits and history for ${game.title}?`))
                         doHost(
                           { type: "reset", gameId: game.id },
                           "Game reset"
@@ -1031,7 +1047,7 @@ export default function App() {
                 <h1>
                   You're in the <em>game.</em>
                 </h1>
-                <p>Your chips, your bets, your moment.</p>
+                <p>Your PELP Credits, your bets, your moment.</p>
               </div>
               <div className="phone-layout">
                 <div className="phone-panel">
@@ -1070,11 +1086,11 @@ export default function App() {
                             <Trophy size={17} /> YOUR POINTS
                           </span>
                           <strong>{me.points || 0}</strong>
-                          <small>Chips won so far</small>
+                          <small>PELP Credits won so far</small>
                         </div>
                         <div>
                           <span>
-                            <Wallet size={17} /> YOUR CHIPS
+                            <Wallet size={17} /> YOUR PELP CREDITS
                           </span>
                           <strong>{me.chips}</strong>
                           <small>Available to bet</small>
@@ -1102,13 +1118,13 @@ export default function App() {
                           </span>
                         </div>
                         <p>{finishedResult
-                          ? "The result is saved. Your chips and points have been updated live."
-                          : "Choose how many chips to put into this round's pot. You can change it until the host locks bets."}</p>
+                          ? "The result is saved. Your PELP Credits and points have been updated live."
+                          : "Choose how many PELP Credits to put into this round's pot. You can change it until the host locks bets."}</p>
                         {finishedResult ? (
                           <div className="phone-result">
                             <Trophy size={22} />
                             <strong>{finishedResult.winners.join(" & ")}</strong>
-                            <span>won {finishedResult.pot} chips in round {finishedResult.round}</span>
+                            <span>won {finishedResult.pot} PELP Credits in round {finishedResult.round}</span>
                             <small>Waiting for the host to start another round.</small>
                           </div>
                         ) : (
@@ -1125,7 +1141,7 @@ export default function App() {
                           </button>
                           <span>
                             <strong>{betAmount}</strong>
-                            <small>CHIPS</small>
+                            <small>PELP CREDITS</small>
                           </span>
                           <button
                             onClick={() =>
@@ -1152,7 +1168,7 @@ export default function App() {
                           }
                         />
                         <div className="bet-range-label">
-                          <span>0 chips</span>
+                          <span>0 PELP Credits</span>
                           <span>All in · {me.chips + me.bet}</span>
                         </div>
                         <div className="bet-presets">
@@ -1191,7 +1207,7 @@ export default function App() {
                                 ? "Bet saved"
                                 : betAmount === 0
                                   ? "Remove bet"
-                                  : `Place ${betAmount}-chip bet`}{" "}
+                                  : `Bet ${betAmount} PELP Credits`}{" "}
                               <ArrowRight size={18} />
                             </>
                           ) : (
@@ -1206,7 +1222,7 @@ export default function App() {
                             isDisabled={busy}
                             onPress={() => placeBet(0)}
                           >
-                            <RotateCcw size={16} /> Undo bet · return {me.bet} chips
+                            <RotateCcw size={16} /> Undo bet · return {me.bet} PELP Credits
                           </Button>
                         )}
                           </>
@@ -1219,7 +1235,7 @@ export default function App() {
                       <h2>Pull up a seat.</h2>
                       <p>
                         Join {game.title} and start with {game.startingChips}{" "}
-                        chips. Your phone becomes your controller.
+                        PELP Credits. Your phone becomes your controller.
                       </p>
                       <div className="join-tabs">
                         <button
@@ -1275,7 +1291,7 @@ export default function App() {
                       Round {game.round} <span>·</span> {livePlayers} players
                     </p>
                     <div>
-                      <Coins size={18} /> <strong>{pot}</strong> chips in the
+                      <Coins size={18} /> <strong>{pot}</strong> PELP Credits in the
                       pot
                     </div>
                   </div>
@@ -1284,7 +1300,7 @@ export default function App() {
                     <h3>How it works</h3>
                     <p>
                       Pick your bet while the round is open. The host locks bets
-                      and chooses the winner. Winnings land in your chip stack
+                      and chooses the winner. Winnings land in your PELP Credits balance
                       instantly.
                     </p>
                   </div>
@@ -1302,7 +1318,7 @@ export default function App() {
       </main>
 
       {toast && (
-        <div className="toast">
+        <div className="gameboard-toast">
           <Check size={17} />
           {toast}
         </div>
@@ -1316,13 +1332,6 @@ export default function App() {
         </div>
       )}
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        <button
-          className={view === "board" ? "active" : ""}
-          onClick={() => setView("board")}
-        >
-          <Tv size={19} />
-          Board
-        </button>
         <button
           className={view === "phone" ? "active" : ""}
           onClick={() => setView("phone")}
@@ -1365,6 +1374,32 @@ export default function App() {
           </form>
         </Overlay>
       )}
+      {modal === "removePlayer" && playerToRemove && (
+        <Overlay title={`Remove ${playerToRemove.name}?`} onClose={() => setModal(null)}>
+          <p className="dialog-copy">
+            This removes {playerToRemove.name} from {game.title} and disconnects their phone. Saved round results stay in history.
+            {playerToRemove.bet > 0 && ` Their bet of ${playerToRemove.bet} PELP Credits leaves the current pot.`}
+          </p>
+          {game.phase === "locked" && <p className="dialog-copy">Reopen betting or finish the round before removing a player.</p>}
+          <div className="result-actions">
+            <Button className="outline-btn" onPress={() => setModal(null)}>Keep player</Button>
+            <Button
+              className="primary-btn danger-btn"
+              isDisabled={busy || game.phase === "locked"}
+              onPress={async () => {
+                if (await doHost({ type: "removePlayer", gameId: game.id, playerId: playerToRemove.id }, `${playerToRemove.name} removed`)) {
+                  setClaimCodes((old) => { const next = { ...old }; delete next[playerToRemove.id]; return next; });
+                  setSessions((old) => old[game.id]?.playerId === playerToRemove.id ? Object.fromEntries(Object.entries(old).filter(([id]) => id !== game.id)) : old);
+                  setModal(null);
+                  setRemovePlayerId(null);
+                }
+              }}
+            >
+              <Trash2 size={16} /> Remove player
+            </Button>
+          </div>
+        </Overlay>
+      )}
       {modal === "game" && (
         <Overlay title="Add a game" onClose={() => setModal(null)}>
           <p className="dialog-copy">
@@ -1393,7 +1428,7 @@ export default function App() {
                 </select>
               </label>
               <label>
-                STARTING CHIPS
+                STARTING PELP CREDITS
                 <input
                   name="chips"
                   type="number"
@@ -1506,7 +1541,7 @@ export default function App() {
       {modal === "winner" && (
         <Overlay title="Crown the winner" onClose={() => setModal(null)}>
           <p className="dialog-copy">
-            Select one or more winners. The <strong>{pot}-chip pot</strong> will
+            Select one or more winners. The <strong>{pot} PELP Credits in the pot</strong> will
             be split between them.
           </p>
           <div className="winner-list">
@@ -1526,7 +1561,7 @@ export default function App() {
                 <span>
                   {player.name}
                   <small>
-                    {player.bet} bet · {player.chips} chips
+                    {player.bet} bet · {player.chips} PELP Credits
                   </small>
                 </span>
                 {winnerIds.includes(player.id) && <Check size={18} />}
@@ -1544,7 +1579,7 @@ export default function App() {
               if (saved) setModal("result");
             }}
           >
-            Save result & award {pot} chips <Trophy size={17} />
+            Save result & award {pot} PELP Credits <Trophy size={17} />
           </Button>
         </Overlay>
       )}
@@ -1554,7 +1589,7 @@ export default function App() {
             <span className="result-icon"><Trophy size={32} /></span>
             <span className="eyebrow">ROUND {finishedResult.round} COMPLETE</span>
             <h3>{finishedResult.winners.join(" & ")} won!</h3>
-            <p>{finishedResult.pot} chips awarded. This result is saved in round history.</p>
+            <p>{finishedResult.pot} PELP Credits awarded. This result is saved in round history.</p>
           </div>
           <h3 className="play-again-question">Play again?</h3>
           <div className="result-actions">
@@ -1620,7 +1655,7 @@ export default function App() {
                       {new Date(item.at).toLocaleString()}
                     </small>
                   </div>
-                  <span>{item.pot} chips</span>
+                  <span>{item.pot} PELP Credits</span>
                 </div>
               ))
             ) : (

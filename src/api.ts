@@ -17,7 +17,12 @@ export async function request<T>(
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Something went wrong.");
+  if (!response.ok)
+    throw new Error(
+      data.error === "Unknown host action."
+        ? "The GameBoard server is running older code. Restart it, refresh this page, and unlock host controls with the new PIN."
+        : data.error || "Something went wrong."
+    );
   return data as T;
 }
 
